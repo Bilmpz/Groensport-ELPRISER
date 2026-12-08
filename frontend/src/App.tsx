@@ -1,8 +1,11 @@
-import { useState } from 'react';
-import { BrowserRouter, Routes, Route, NavLink, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, NavLink, Navigate, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import Navbar from './components/Navbar';
-import AreaSelector from './components/AreaSelector';
+import Header from './components/Header';
+import NowCard from './components/NowCard';
+import { Card } from './components/ui';
+import { AREAS, fmtTime } from './lib/prices';
+import { PricesProvider } from './lib/PricesProvider';
+import { usePrices } from './lib/usePrices';
 import TodayPage from './pages/TodayPage';
 import TomorrowPage from './pages/TomorrowPage';
 import CheapestPage from './pages/CheapestPage';
@@ -12,79 +15,108 @@ import SummaryPage from './pages/SummaryPage';
 const queryClient = new QueryClient();
 
 const TABS = [
-  { path: '/today',       label: 'I dag' },
-  { path: '/tomorrow',    label: 'I morgen' },
-  { path: '/cheapest',    label: 'Billigste timer' },
+  { path: '/today', label: 'I dag' },
+  { path: '/tomorrow', label: 'I morgen' },
+  { path: '/cheapest', label: 'Billigste timer' },
   { path: '/best-window', label: 'Bedste vindue' },
-  { path: '/summary',     label: 'Oversigt' },
+  { path: '/summary', label: 'Oversigt' },
 ];
 
-function AppInner() {
-  const [area, setArea] = useState<string>(() => localStorage.getItem('area') ?? 'DK2');
+function Skeleton() {
+  return (
+    <div aria-hidden className="mt-5 animate-pulse space-y-4">
+      <div className="h-64 rounded-[32px] bg-surface" />
+      <div className="flex gap-2">
+        {TABS.map((t) => (
+          <div key={t.path} className="h-10 w-24 rounded-full bg-surface" />
+        ))}
+      </div>
+      <div className="h-72 rounded-[26px] bg-surface" />
+    </div>
+  );
+}
 
-  const handleAreaChange = (a: string) => {
-    setArea(a);
-    localStorage.setItem('area', a);
-    queryClient.invalidateQueries();
-  };
+function Shell() {
+  const { pathname } = useLocation();
+  const { area, today, isLoading, error, refetch, updatedAt } = usePrices();
 
   return (
-    <div className="min-h-screen" style={{ background: '#FAFAF9' }}>
-      <Navbar area={area} />
+    <div className="flex min-h-screen flex-col">
+      <Header />
 
-      <div className="max-w-3xl mx-auto px-4 py-6">
-        {/* Area selector */}
-        <div className="flex justify-center mb-6">
-          <AreaSelector area={area} onChange={handleAreaChange} />
-        </div>
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-16">
+        <h1 className="mt-6 text-[2.1rem] leading-[1.08] tracking-tight sm:text-5xl">
+          Elprisen i
+          <br />
+          <span className="font-extrabold">{AREAS[area].long}</span>
+        </h1>
+        <p className="mt-2 text-muted">
+          Spotpris uden afgifter og nettarif
+          {updatedAt ? ` · opdateret kl. ${fmtTime(updatedAt)}` : ''}
+        </p>
 
-        {/* Underline-style tab bar */}
-        <div className="relative mb-6">
-          <div
-            className="flex gap-0 overflow-x-auto no-scrollbar"
-            style={{ borderBottom: '2px solid #E5E7EB' }}
+        {today ? (
+          <>
+            <NowCard />
+
+            <nav aria-label="Sider" className="no-scrollbar -mx-4 mt-6 flex gap-1.5 overflow-x-auto px-4 py-1">
+              {TABS.map((tab) => (
+                <NavLink
+                  key={tab.path}
+                  to={tab.path}
+                  className={({ isActive }) =>
+                    `flex h-10 shrink-0 items-center rounded-full px-4 text-sm font-semibold transition-colors duration-200 ${
+                      isActive ? 'bg-ink text-white' : 'bg-white ring-1 ring-line hover:bg-surface'
+                    }`
+                  }
+                >
+                  {tab.label}
+                </NavLink>
+              ))}
+            </nav>
+
+            {/* Nøglen får hver side til at glide ind, når man skifter. */}
+            <div key={pathname} className="ind mt-4">
+              <Routes>
+                <Route path="/" element={<Navigate to="/today" replace />} />
+                <Route path="/today" element={<TodayPage />} />
+                <Route path="/tomorrow" element={<TomorrowPage />} />
+                <Route path="/cheapest" element={<CheapestPage />} />
+                <Route path="/best-window" element={<BestWindowPage />} />
+                <Route path="/summary" element={<SummaryPage />} />
+                <Route path="*" element={<Navigate to="/today" replace />} />
+              </Routes>
+            </div>
+          </>
+        ) : error && !isLoading ? (
+          <Card className="mt-5">
+            <p role="alert" className="font-semibold">
+              Priserne kunne ikke hentes lige nu.
+            </p>
+            <p className="mt-1 text-sm text-muted">{error.message}</p>
+            <button type="button" onClick={refetch} className="mt-4 h-11 rounded-full bg-ink px-5 font-semibold text-white">
+              Prøv igen
+            </button>
+          </Card>
+        ) : (
+          <Skeleton />
+        )}
+      </main>
+
+      <footer className="mx-auto w-full max-w-3xl px-4 pb-10">
+        <p className="border-t border-line pt-5 text-sm text-muted">
+          Spotpriser fra Nord Pool via{' '}
+          <a
+            href="https://www.energidataservice.dk/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-4"
           >
-            {TABS.map((tab) => (
-              <NavLink
-                key={tab.path}
-                to={tab.path}
-                className="no-underline"
-                style={({ isActive }) => ({
-                  padding: '10px 12px',
-                  fontSize: '13px',
-                  fontWeight: isActive ? 700 : 500,
-                  color: isActive ? '#16A34A' : '#6B7280',
-                  borderBottom: isActive ? '2px solid #16A34A' : '2px solid transparent',
-                  marginBottom: '-2px',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                  textDecoration: 'none',
-                  transition: 'color 0.15s, border-color 0.15s',
-                  background: 'none',
-                  cursor: 'pointer',
-                })}
-              >
-                {tab.label}
-              </NavLink>
-            ))}
-          </div>
-          {/* Fade to indicate more tabs on narrow screens */}
-          <div
-            className="absolute right-0 top-0 bottom-0 w-8 pointer-events-none"
-            style={{ background: 'linear-gradient(to right, transparent, #FAFAF9)' }}
-          />
-        </div>
-
-        {/* Page content */}
-        <Routes>
-          <Route path="/"             element={<Navigate to="/today" replace />} />
-          <Route path="/today"        element={<TodayPage area={area} />} />
-          <Route path="/tomorrow"     element={<TomorrowPage area={area} />} />
-          <Route path="/cheapest"     element={<CheapestPage area={area} />} />
-          <Route path="/best-window"  element={<BestWindowPage area={area} />} />
-          <Route path="/summary"      element={<SummaryPage area={area} />} />
-        </Routes>
-      </div>
+            Energi Data Service
+          </a>
+          . Prisen er uden afgifter, nettarif og moms – din samlede elpris er højere.
+        </p>
+      </footer>
     </div>
   );
 }
@@ -92,9 +124,11 @@ function AppInner() {
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <AppInner />
-      </BrowserRouter>
+      <PricesProvider>
+        <BrowserRouter>
+          <Shell />
+        </BrowserRouter>
+      </PricesProvider>
     </QueryClientProvider>
   );
 }

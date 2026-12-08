@@ -1,145 +1,72 @@
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { fetchCheapest, toKr, formatHour } from '../api/api';
-import LoadingSkeleton from '../components/LoadingSkeleton';
+import { useState, type CSSProperties } from 'react';
+import DayToggle from '../components/DayToggle';
+import { Card, Slider } from '../components/ui';
+import { LEVEL } from '../lib/display';
+import { cheapestHours, fmtKr, fmtTime, fmtUntil } from '../lib/prices';
+import { useChosenDay, usePrices, type DayChoice } from '../lib/usePrices';
 
-interface Props { area: string; }
-
-export default function CheapestPage({ area }: Props) {
+export default function CheapestPage() {
   const [count, setCount] = useState(5);
+  const [choice, setChoice] = useState<DayChoice>('today');
+  const { now } = usePrices();
+  const { day, isTomorrow } = useChosenDay(choice);
+  if (!day) return null;
 
-  const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['cheapest', area, count],
-    queryFn: () => fetchCheapest(area, count),
-    staleTime: 5 * 60 * 1000,
-  });
+  // I dag tæller kun timer, der ikke er forbi endnu.
+  const hours = isTomorrow ? day.hours : day.hours.filter((h) => h.end > now);
+  const list = cheapestHours(hours, count);
 
   return (
-    <div className="space-y-5">
-      {/* Slider control */}
-      <div
-        style={{
-          background: 'white',
-          border: '1px solid #E5E7EB',
-          borderRadius: '16px',
-          padding: '20px',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-        }}
-      >
-        <div className="flex items-center justify-between" style={{ marginBottom: '14px' }}>
-          <label style={{ fontSize: '13px', fontWeight: 700, color: '#111827' }}>
-            Antal billige timer
-          </label>
-          <span
-            style={{
-              background: '#16A34A',
-              color: 'white',
-              fontSize: '14px',
-              fontWeight: 900,
-              width: '36px',
-              height: '36px',
-              borderRadius: '10px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 1px 4px rgba(22,163,74,0.3)',
-            }}
-          >
-            {count}
-          </span>
-        </div>
-        <input
-          type="range"
-          min={1}
-          max={10}
-          value={count}
-          onChange={(e) => setCount(Number(e.target.value))}
-          className="w-full cursor-pointer"
-          style={{ accentColor: '#16A34A' }}
-        />
-        <div className="flex justify-between" style={{ fontSize: '11px', color: '#9CA3AF', marginTop: '6px' }}>
-          <span>1 time</span>
-          <span>10 timer</span>
-        </div>
-      </div>
+    <div className="space-y-4">
+      <DayToggle value={choice} onChange={setChoice} />
+      <Slider label="Antal billige timer" value={count} min={1} max={10} unit={(n) => (n === 1 ? 'time' : 'timer')} onChange={setCount} />
 
-      {isLoading && <LoadingSkeleton />}
-
-      {isError && (
-        <div className="text-center py-10">
-          <p style={{ color: '#EF4444', marginBottom: '16px' }}>{(error as Error).message}</p>
-          <button
-            onClick={() => refetch()}
-            style={{
-              padding: '10px 24px',
-              background: '#16A34A',
-              color: 'white',
-              borderRadius: '10px',
-              fontWeight: 600,
-              border: 'none',
-              cursor: 'pointer',
-            }}
-          >
-            Prøv igen
-          </button>
-        </div>
-      )}
-
-      {data && (
-        <div className="space-y-2">
-          {data.map((p, i) => {
-            const kr = toKr(p.priceKrPerKwh);
+      {list.length === 0 ? (
+        <Card>
+          <p>Der er ingen timer tilbage i dag. Se morgendagens priser, når de kommer ved 13-tiden.</p>
+        </Card>
+      ) : (
+        <ol className="stagger space-y-2">
+          {list.map((h, i) => {
+            const first = i === 0;
+            const level = LEVEL[day.levelOf(h.price)];
             return (
-              <div
-                key={i}
-                className="flex items-center gap-4"
-                style={{
-                  background: 'white',
-                  border: '1px solid #E5E7EB',
-                  borderRadius: '14px',
-                  padding: '16px 20px',
-                  boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
-                  transition: 'border-color 0.15s',
-                }}
-                onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.borderColor = '#16A34A'; }}
-                onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.borderColor = '#E5E7EB'; }}
+              <li
+                key={`${choice}-${h.start}`}
+                style={
+                  {
+                    '--i': i,
+                    background: first ? 'linear-gradient(135deg, #22c55e, #15803d)' : undefined,
+                  } as CSSProperties
+                }
+                className={`flex items-center gap-4 rounded-[22px] p-4 ${first ? 'text-white shadow-lg shadow-brand/25' : 'bg-white ring-1 ring-line'}`}
               >
-                {/* Rank badge */}
-                <div
-                  style={{
-                    width: '32px',
-                    height: '32px',
-                    borderRadius: '50%',
-                    background: i === 0 ? '#16A34A' : '#F3F4F6',
-                    color: i === 0 ? 'white' : '#6B7280',
-                    fontSize: '13px',
-                    fontWeight: 800,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                  }}
+                <span
+                  className={`flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-extrabold ${first ? 'bg-white/20' : 'bg-surface text-muted'}`}
                 >
                   {i + 1}
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <p style={{ fontWeight: 700, color: '#111827', fontSize: '15px' }}>
-                    Kl. {formatHour(p.hourDK)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="tal font-bold">
+                    kl. {fmtTime(h.start)}–{fmtTime(h.end)}
                   </p>
-                  <p style={{ fontSize: '11px', color: '#9CA3AF', marginTop: '1px' }}>
-                    {p.priceArea}
+                  <p className={`text-xs ${first ? 'text-white/80' : 'text-muted'}`}>
+                    {isTomorrow ? 'i morgen' : fmtUntil(h.start, now)}
                   </p>
                 </div>
-                <div className="text-right">
-                  <span style={{ fontSize: '20px', fontWeight: 900, color: '#16A34A', fontVariantNumeric: 'tabular-nums' }}>
-                    {kr.toFixed(2)}
+                <p className="text-right">
+                  <span className="tal text-xl font-extrabold tracking-tight" style={first ? undefined : { color: level.ink }}>
+                    {fmtKr(h.price)}
                   </span>
-                  <span style={{ fontSize: '11px', color: '#9CA3AF', marginLeft: '4px' }}>kr/kWh</span>
-                </div>
-              </div>
+                  <span className={`ml-1 text-xs ${first ? 'text-white/80' : 'text-muted'}`}>kr/kWh</span>
+                </p>
+              </li>
             );
           })}
-        </div>
+        </ol>
+      )}
+      {list.length > 0 && list.length < count && (
+        <p className="text-center text-sm text-muted">Der er kun {list.length} timer tilbage i dag.</p>
       )}
     </div>
   );

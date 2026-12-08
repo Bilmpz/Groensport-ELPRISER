@@ -1,149 +1,60 @@
-import { useQuery } from '@tanstack/react-query';
-import { fetchSummary, toKr, formatHour, AREAS } from '../api/api';
-import MetricCard from '../components/MetricCard';
-import LoadingSkeleton from '../components/LoadingSkeleton';
+import { useState, type CSSProperties } from 'react';
+import DayToggle from '../components/DayToggle';
+import { fmtDay } from '../lib/display';
+import { AREAS, fmtKr, fmtTime } from '../lib/prices';
+import { useChosenDay, usePrices, type DayChoice } from '../lib/usePrices';
 
-interface Props { area: string; }
-
-export default function SummaryPage({ area }: Props) {
-  const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['summary', area],
-    queryFn: () => fetchSummary(area),
-    staleTime: 5 * 60 * 1000,
-  });
-
-  if (isLoading) return <LoadingSkeleton />;
-
-  if (isError) return (
-    <div className="text-center py-16">
-      <p style={{ color: '#EF4444', fontWeight: 500, marginBottom: '16px' }}>
-        {(error as Error).message}
-      </p>
-      <button
-        onClick={() => refetch()}
-        style={{
-          padding: '10px 24px',
-          background: '#16A34A',
-          color: 'white',
-          borderRadius: '10px',
-          fontWeight: 600,
-          border: 'none',
-          cursor: 'pointer',
-        }}
-      >
-        Prøv igen
-      </button>
+function Stat({ label, value, sub, tone, i }: { label: string; value: string; sub?: string; tone?: string; i: number }) {
+  return (
+    <div
+      className="rounded-[22px] p-4 ring-1 ring-line"
+      style={{ background: tone ?? '#fff', '--i': i } as CSSProperties}
+    >
+      <p className="text-xs font-semibold text-muted">{label}</p>
+      <p className="tal mt-1 text-2xl font-extrabold tracking-tight">{value}</p>
+      {sub && <p className="tal mt-0.5 text-sm text-muted">{sub}</p>}
     </div>
   );
+}
 
-  if (!data) return null;
+export default function SummaryPage() {
+  const [choice, setChoice] = useState<DayChoice>('today');
+  const { area } = usePrices();
+  const { day } = useChosenDay(choice);
+  if (!day) return null;
+
+  const sortedHours = [...day.hours].sort((a, b) => a.price - b.price);
+  const cheapestHour = sortedHours[0];
+  const priciestHour = sortedHours[sortedHours.length - 1];
+  const below = day.hours.filter((h) => h.price < day.avg).length;
 
   return (
-    <div className="space-y-5">
-      {/* Header banner */}
-      <div
-        style={{
-          background: '#0C1B0F',
-          borderRadius: '16px',
-          padding: '20px',
-          boxShadow: '0 4px 16px rgba(12,27,15,0.2)',
-        }}
-      >
-        <p
-          style={{
-            fontSize: '10px',
-            fontWeight: 700,
-            textTransform: 'uppercase',
-            letterSpacing: '0.1em',
-            color: '#4ADE80',
-            marginBottom: '6px',
-          }}
-        >
-          Oversigt
-        </p>
-        <p style={{ fontSize: '17px', fontWeight: 900, color: 'white' }}>
-          {AREAS[area]} ({area}) &middot; {data.date}
-        </p>
-        <p style={{ fontSize: '13px', color: '#6B7280', marginTop: '4px' }}>
-          Gennemsnit:{' '}
-          <span style={{ color: '#4ADE80', fontWeight: 700 }}>
-            {toKr(data.averagePriceKrPerKwh).toFixed(2)} kr/kWh
-          </span>
-        </p>
-      </div>
+    <div className="space-y-4">
+      <DayToggle value={choice} onChange={setChoice} todayLabel="I dag" />
 
-      {/* Metric grid */}
-      <div className="grid grid-cols-2 gap-3">
-        <MetricCard
-          label="Laveste pris"
-          value={`${toKr(data.minPriceKrPerKwh).toFixed(2)} kr`}
-          sub="kr/kWh"
-          variant="green"
-        />
-        <MetricCard
-          label="Højeste pris"
-          value={`${toKr(data.maxPriceKrPerKwh).toFixed(2)} kr`}
-          sub="kr/kWh"
-          variant="red"
-        />
-        <MetricCard
-          label="Billigste time"
-          value={`Kl. ${formatHour(data.cheapestHour.hourDK)}`}
-          sub={`${toKr(data.cheapestHour.priceKrPerKwh).toFixed(2)} kr/kWh`}
-          variant="green"
-        />
-        <MetricCard
-          label="Dyreste time"
-          value={`Kl. ${formatHour(data.mostExpensiveHour.hourDK)}`}
-          sub={`${toKr(data.mostExpensiveHour.priceKrPerKwh).toFixed(2)} kr/kWh`}
-          variant="red"
-        />
-      </div>
-
-      {/* Below-average stat */}
-      <div
-        style={{
-          background: 'white',
-          border: '1px solid #E5E7EB',
-          borderRadius: '16px',
-          padding: '20px',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '16px',
-        }}
-      >
+      <section className="relative overflow-hidden rounded-[32px] bg-ink p-5 text-white sm:p-6">
         <div
-          style={{
-            width: '60px',
-            height: '60px',
-            borderRadius: '14px',
-            background: '#DCFCE7',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0,
-          }}
-        >
-          <span
-            style={{
-              fontSize: '22px',
-              fontWeight: 900,
-              color: '#16A34A',
-              fontVariantNumeric: 'tabular-nums',
-            }}
-          >
-            {data.hoursBelowAverage}
-          </span>
-        </div>
-        <div>
-          <p style={{ fontWeight: 700, color: '#111827', fontSize: '14px' }}>
-            {data.hoursBelowAverage} af 24 timer under gennemsnit
-          </p>
-          <p style={{ fontSize: '13px', color: '#6B7280', marginTop: '3px' }}>
-            Gennemsnit er {toKr(data.averagePriceKrPerKwh).toFixed(2)} kr/kWh
-          </p>
-        </div>
+          aria-hidden
+          className="pointer-events-none absolute -bottom-20 -left-10 size-60 rounded-full opacity-35 blur-2xl"
+          style={{ background: 'radial-gradient(circle, #22c55e, transparent 70%)' }}
+        />
+        <p className="relative text-[11px] font-bold uppercase tracking-[0.12em] text-cheap">
+          Oversigt · {AREAS[area].long}
+        </p>
+        <p className="relative mt-1 font-semibold text-white/75">{fmtDay(day.date)}</p>
+        <p key={`${area}-${day.date}`} className="pop relative mt-3 flex items-baseline gap-2">
+          <span className="tal text-5xl font-black tracking-tight">{fmtKr(day.avg)}</span>
+          <span className="font-bold text-white/60">kr/kWh i gennemsnit</span>
+        </p>
+      </section>
+
+      <div className="stagger grid grid-cols-2 gap-2.5">
+        <Stat i={0} label="Laveste pris" value={`${fmtKr(day.min.price)} kr`} sub={`kl. ${fmtTime(day.min.start)}`} tone="var(--color-cheap-tone)" />
+        <Stat i={1} label="Højeste pris" value={`${fmtKr(day.max.price)} kr`} sub={`kl. ${fmtTime(day.max.start)}`} tone="var(--color-high-tone)" />
+        <Stat i={2} label="Billigste time" value={`kl. ${fmtTime(cheapestHour.start)}`} sub={`${fmtKr(cheapestHour.price)} kr/kWh`} />
+        <Stat i={3} label="Dyreste time" value={`kl. ${fmtTime(priciestHour.start)}`} sub={`${fmtKr(priciestHour.price)} kr/kWh`} />
+        <Stat i={4} label="Timer under gennemsnit" value={`${below} af ${day.hours.length}`} />
+        <Stat i={5} label="Prisspænd" value={`${fmtKr(day.max.price - day.min.price)} kr`} sub="fra laveste til højeste" />
       </div>
     </div>
   );

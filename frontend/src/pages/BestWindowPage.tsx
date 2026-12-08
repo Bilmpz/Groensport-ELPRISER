@@ -1,201 +1,86 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { fetchBestWindow, fetchToday, toKr, formatHour } from '../api/api';
-import PriceBarChart from '../components/PriceBarChart';
-import LoadingSkeleton from '../components/LoadingSkeleton';
+import DayToggle from '../components/DayToggle';
+import PriceChart from '../components/PriceChart';
+import { Card, LevelLegend, Slider } from '../components/ui';
+import { bestWindow, fmtKr, fmtTime, fmtUntil, indexAt } from '../lib/prices';
+import { useChosenDay, usePrices, type DayChoice } from '../lib/usePrices';
 
-interface Props { area: string; }
-
-export default function BestWindowPage({ area }: Props) {
+export default function BestWindowPage() {
   const [duration, setDuration] = useState(3);
+  const [choice, setChoice] = useState<DayChoice>('today');
+  const { now } = usePrices();
+  const { day, isTomorrow } = useChosenDay(choice);
+  if (!day) return null;
 
-  const { data: win, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['best-window', area, duration],
-    queryFn: () => fetchBestWindow(area, duration),
-    staleTime: 5 * 60 * 1000,
-  });
+  // I dag søges kun fra det nuværende kvarter og frem.
+  const offset = isTomorrow ? 0 : Math.max(0, indexAt(day.slots, now));
+  const candidates = day.slots.slice(offset);
+  const win = bestWindow(candidates, duration * 60);
 
-  const { data: todayPrices } = useQuery({
-    queryKey: ['today', area],
-    queryFn: () => fetchToday(area),
-    staleTime: 5 * 60 * 1000,
-  });
+  // Hvad koster det at starte med det samme i stedet?
+  const n = win ? win.to - win.from + 1 : 0;
+  const startNowAvg =
+    !isTomorrow && win && candidates.length >= n ? candidates.slice(0, n).reduce((s, x) => s + x.price, 0) / n : null;
+  const saving = startNowAvg != null && win ? startNowAvg - win.avg : 0;
+  const unit = (d: number) => (d === 1 ? 'time' : 'timer');
 
   return (
-    <div className="space-y-5">
-      {/* Duration slider */}
-      <div
-        style={{
-          background: 'white',
-          border: '1px solid #E5E7EB',
-          borderRadius: '16px',
-          padding: '20px',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-        }}
-      >
-        <div className="flex items-center justify-between" style={{ marginBottom: '14px' }}>
-          <label style={{ fontSize: '13px', fontWeight: 700, color: '#111827' }}>Vinduesvarighed</label>
-          <span
-            style={{
-              background: '#16A34A',
-              color: 'white',
-              fontSize: '13px',
-              fontWeight: 800,
-              padding: '5px 14px',
-              borderRadius: '10px',
-              boxShadow: '0 1px 4px rgba(22,163,74,0.3)',
-            }}
-          >
-            {duration} {duration === 1 ? 'time' : 'timer'}
-          </span>
-        </div>
-        <input
-          type="range"
-          min={1}
-          max={8}
-          value={duration}
-          onChange={(e) => setDuration(Number(e.target.value))}
-          className="w-full cursor-pointer"
-          style={{ accentColor: '#16A34A' }}
-        />
-        <div className="flex justify-between" style={{ fontSize: '11px', color: '#9CA3AF', marginTop: '6px' }}>
-          <span>1 time</span>
-          <span>8 timer</span>
-        </div>
-      </div>
+    <div className="space-y-4">
+      <DayToggle value={choice} onChange={setChoice} />
+      <Slider label="Hvor længe skal det køre?" value={duration} min={1} max={8} unit={unit} onChange={setDuration} />
 
-      {isLoading && <LoadingSkeleton />}
-
-      {isError && (
-        <div className="text-center py-10">
-          <p style={{ color: '#EF4444', marginBottom: '16px' }}>{(error as Error).message}</p>
-          <button
-            onClick={() => refetch()}
-            style={{
-              padding: '10px 24px',
-              background: '#16A34A',
-              color: 'white',
-              borderRadius: '10px',
-              fontWeight: 600,
-              border: 'none',
-              cursor: 'pointer',
-            }}
-          >
-            Prøv igen
-          </button>
-        </div>
-      )}
-
-      {win && (
+      {!win ? (
+        <Card>
+          <p className="font-semibold">Der er ikke {duration} {unit(duration)} tilbage af i dag.</p>
+          <p className="mt-1 text-sm text-muted">Vælg en kortere varighed, eller se morgendagens priser, når de kommer ved 13-tiden.</p>
+        </Card>
+      ) : (
         <>
-          {/* Result banner */}
-          <div
-            style={{
-              background: '#0C1B0F',
-              borderRadius: '16px',
-              padding: '20px',
-              boxShadow: '0 4px 16px rgba(12,27,15,0.2)',
-            }}
-          >
-            <p
-              style={{
-                fontSize: '10px',
-                fontWeight: 700,
-                textTransform: 'uppercase',
-                letterSpacing: '0.1em',
-                color: '#4ADE80',
-                marginBottom: '14px',
-              }}
-            >
-              Bedste {duration}-timers vindue i dag
-            </p>
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <p style={{ color: '#6B7280', fontSize: '11px', marginBottom: '4px' }}>Start</p>
-                <p style={{ fontSize: '17px', fontWeight: 900, color: 'white' }}>
-                  {formatHour(win.startHour)}
-                </p>
-              </div>
-              <div>
-                <p style={{ color: '#6B7280', fontSize: '11px', marginBottom: '4px' }}>Slut</p>
-                <p style={{ fontSize: '17px', fontWeight: 900, color: 'white' }}>
-                  {formatHour(win.endHour)}
-                </p>
-              </div>
-              <div>
-                <p style={{ color: '#6B7280', fontSize: '11px', marginBottom: '4px' }}>Gns. pris</p>
-                <p style={{ fontSize: '17px', fontWeight: 900, color: '#4ADE80' }}>
-                  {toKr(win.averagePriceKrPerKwh).toFixed(2)}
-                </p>
-                <p style={{ color: '#6B7280', fontSize: '11px' }}>kr/kWh</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Chart with highlight */}
-          {todayPrices && (
+          <section className="relative overflow-hidden rounded-[32px] bg-ink p-5 text-white sm:p-6">
             <div
-              style={{
-                background: 'white',
-                border: '1px solid #E5E7EB',
-                borderRadius: '16px',
-                padding: '20px',
-                boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-              }}
-            >
-              <p style={{ fontSize: '13px', fontWeight: 700, color: '#111827', marginBottom: '4px' }}>
-                Alle timer — vinduet er markeret grønt
+              aria-hidden
+              className="pointer-events-none absolute -right-10 -top-16 size-56 rounded-full opacity-40 blur-2xl"
+              style={{ background: 'radial-gradient(circle, #22c55e, transparent 70%)' }}
+            />
+            <p className="relative text-[11px] font-bold uppercase tracking-[0.12em] text-cheap">
+              Bedste {duration}-timers vindue · {isTomorrow ? 'i morgen' : 'resten af i dag'}
+            </p>
+            <div key={`${win.start}-${duration}`} className="pop relative mt-3 flex items-baseline gap-3">
+              <span className="tal text-5xl font-black tracking-tight">{fmtTime(win.start)}</span>
+              <span className="text-2xl font-bold text-white/50">→</span>
+              <span className="tal text-5xl font-black tracking-tight">{fmtTime(win.end)}</span>
+            </div>
+            <p className="relative mt-2 text-white/75">
+              {isTomorrow ? 'i morgen' : fmtUntil(win.start, now)} · gns.{' '}
+              <span className="tal font-bold text-cheap">{fmtKr(win.avg)} kr/kWh</span>
+            </p>
+            {startNowAvg != null && (
+              <p className="relative mt-4 rounded-2xl bg-white/10 px-4 py-3 text-sm">
+                {saving > 0.005 ? (
+                  <>
+                    <span className="tal font-bold text-cheap">{fmtKr(saving)} kr/kWh billigere</span> end at starte nu (
+                    <span className="tal">{fmtKr(startNowAvg)}</span> kr/kWh).
+                  </>
+                ) : (
+                  <span className="font-bold text-cheap">Det bedste tidspunkt er lige nu.</span>
+                )}
               </p>
-              <p style={{ fontSize: '11px', color: '#9CA3AF', marginBottom: '16px' }}>kr/kWh</p>
-              <PriceBarChart
-                prices={todayPrices}
-                highlightStart={win.startHour}
-                highlightEnd={win.endHour}
+            )}
+          </section>
+
+          <Card>
+            <h2 className="text-lg font-extrabold tracking-tight">Vinduet er markeret mørkegrønt</h2>
+            <p className="mt-0.5 text-xs text-muted">kr/kWh pr. kvarter</p>
+            <div className="mt-2">
+              <PriceChart
+                slots={day.slots}
+                levelOf={day.levelOf}
+                avg={day.avg}
+                highlight={{ from: win.from + offset, to: win.to + offset }}
               />
             </div>
-          )}
-
-          {/* Hours in window */}
-          <div
-            style={{
-              background: 'white',
-              border: '1px solid #E5E7EB',
-              borderRadius: '16px',
-              boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-              overflow: 'hidden',
-            }}
-          >
-            <div style={{ padding: '12px 20px', borderBottom: '1px solid #F3F4F6' }}>
-              <p style={{ fontSize: '13px', fontWeight: 700, color: '#111827' }}>Timer i vinduet</p>
-            </div>
-            <table className="w-full" style={{ fontSize: '13px' }}>
-              <tbody>
-                {win.hours.map((p, i) => (
-                  <tr
-                    key={i}
-                    style={{ borderTop: i > 0 ? '1px solid #F3F4F6' : 'none' }}
-                    onMouseEnter={(e) => { (e.currentTarget as HTMLTableRowElement).style.background = '#F9FAFB'; }}
-                    onMouseLeave={(e) => { (e.currentTarget as HTMLTableRowElement).style.background = 'transparent'; }}
-                  >
-                    <td style={{ padding: '12px 20px', fontWeight: 500, color: '#374151' }}>
-                      Kl. {formatHour(p.hourDK)}
-                    </td>
-                    <td
-                      className="text-right"
-                      style={{
-                        padding: '12px 20px',
-                        fontWeight: 900,
-                        color: '#16A34A',
-                        fontVariantNumeric: 'tabular-nums',
-                      }}
-                    >
-                      {toKr(p.priceKrPerKwh).toFixed(2)} kr/kWh
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+            <LevelLegend />
+          </Card>
         </>
       )}
     </div>
