@@ -1,6 +1,8 @@
 // Alle priser hentes i ét kald og regnes om lokalt. Skift mellem sider og mellem øst/vest
 // kræver derfor ingen nye kald – det er det, der gør appen øjeblikkelig.
 
+import { chargeQuery, toCharges, totalPrice, type Charge, type UpstreamCharge } from './tariffs';
+
 export type Area = 'DK1' | 'DK2';
 
 export const AREAS: Record<Area, { short: string; long: string }> = {
@@ -8,7 +10,7 @@ export const AREAS: Record<Area, { short: string; long: string }> = {
   DK2: { short: 'Øst', long: 'Østdanmark' },
 };
 
-/** Et tidsrum med én pris. Tider er epoch-ms, pris er kr/kWh. */
+/** Et tidsrum med én pris. Tider er epoch-ms, pris er kr/kWh inkl. afgifter, nettarif og moms. */
 export interface Slot {
   start: number;
   end: number;
@@ -23,11 +25,14 @@ export interface PriceData {
 
 interface ApiPoint {
   start: string;
+  /** Spotpris i kr/kWh – uden afgifter, nettarif og moms. */
   price: number;
 }
 interface ApiResponse {
   updatedAt: string;
   days: Record<string, Record<Area, ApiPoint[]>>;
+  /** Tariffer og afgifter, der lægges oven på spotprisen. */
+  charges?: Charge[];
 }
 
 declare global {
@@ -87,7 +92,8 @@ export function fmtUntil(start: number, now: number): string {
 // Det seneste svar gemmes på enheden, så appen viser priser med det samme næste gang.
 // ---------------------------------------------------------------------------
 
-const CACHE_KEY = 'gronspot:prices:v1';
+// v2: priserne er nu samlet pris. v1 gemte ren spotpris og må ikke vises som samlet pris.
+const CACHE_KEY = 'gronspot:prices:v2';
 
 function toSlots(points: { start: number; price: number }[]): Slot[] {
   const sorted = [...points].sort((a, b) => a.start - b.start);
@@ -100,12 +106,21 @@ function toSlots(points: { start: number; price: number }[]): Slot[] {
 }
 
 function fromApi(body: ApiResponse): PriceData {
+  const charges = body.charges;
+  if (!charges?.length) throw new Error('Tarifferne mangler i svaret.');
+
+  // Spotpris → samlet pris (afgifter, tariffer og moms lagt på).
+  const total = (points: ApiPoint[] | undefined, area: Area) =>
+    toSlots(
+      (points ?? []).map((p) => {
+        const start = Date.parse(p.start);
+        return { start, price: totalPrice(p.price, start, area, charges) };
+      }),
+    );
+
   const days: PriceData['days'] = {};
   for (const [date, areas] of Object.entries(body.days)) {
-    days[date] = {
-      DK1: toSlots((areas.DK1 ?? []).map((p) => ({ start: Date.parse(p.start), price: p.price }))),
-      DK2: toSlots((areas.DK2 ?? []).map((p) => ({ start: Date.parse(p.start), price: p.price }))),
-    };
+    days[date] = { DK1: total(areas.DK1, 'DK1'), DK2: total(areas.DK2, 'DK2') };
   }
   return { updatedAt: Date.parse(body.updatedAt) || Date.now(), days };
 }
@@ -126,12 +141,22 @@ async function fetchDirect(date: string): Promise<PriceData> {
     sort: 'TimeUTC asc',
     limit: '1000',
   });
-  const res = await fetch(`https://api.energidataservice.dk/dataset/DayAheadPrices?${params}`);
+  const base = 'https://api.energidataservice.dk/dataset';
+  const [res, chargeRes] = await Promise.all([
+    fetch(`${base}/DayAheadPrices?${params}`),
+    fetch(`${base}/DatahubPricelist?${chargeQuery(date)}`),
+  ]);
   if (!res.ok) throw new Error(`Energi Data Service svarede ${res.status}`);
+  if (!chargeRes.ok) throw new Error(`Energi Data Service svarede ${chargeRes.status} (tariffer)`);
   const data = (await res.json()) as {
     records?: { TimeUTC: string; TimeDK: string; PriceArea: string; DayAheadPriceDKK: number | null }[];
   };
-  const body: ApiResponse = { updatedAt: new Date().toISOString(), days: {} };
+  const chargeData = (await chargeRes.json()) as { records?: UpstreamCharge[] };
+  const body: ApiResponse = {
+    updatedAt: new Date().toISOString(),
+    days: {},
+    charges: toCharges(chargeData.records ?? [], date),
+  };
   for (const r of data.records ?? []) {
     if (r.DayAheadPriceDKK == null || (r.PriceArea !== 'DK1' && r.PriceArea !== 'DK2')) continue;
     const day = (body.days[r.TimeDK.slice(0, 10)] ??= { DK1: [], DK2: [] });
@@ -155,6 +180,7 @@ export async function loadPrices(date: string): Promise<PriceData> {
   }
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify(data));
+    localStorage.removeItem('gronspot:prices:v1');
   } catch {
     // Fuld eller blokeret lagring – appen virker stadig, bare uden cache.
   }

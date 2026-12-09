@@ -38,7 +38,7 @@ export default function TomorrowPage() {
     <div className="space-y-4">
       <Card>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-          <h2 className="text-lg font-extrabold tracking-tight">Spotpris i morgen</h2>
+          <h2 className="text-lg font-extrabold tracking-tight">Elpris i morgen</h2>
           <span className="text-sm font-semibold text-muted">{fmtDay(tomorrow.date)}</span>
         </div>
         <p className="mt-0.5 text-xs text-muted">kr/kWh pr. kvarter · stiplet linje er gennemsnit</p>
