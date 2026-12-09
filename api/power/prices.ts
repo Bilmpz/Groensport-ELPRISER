@@ -1,8 +1,10 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { fetchCharges, type Charge } from '../_lib/tariffs';
 
 /**
- * Alt hvad appen skal bruge i ét kald: i dag og i morgen (når de er offentliggjort)
- * for både DK1 og DK2, i den opløsning Energi Data Service leverer (15 min).
+ * Alt hvad appen skal bruge i ét kald: spotpriser for i dag og i morgen (når de er offentliggjort)
+ * for både DK1 og DK2, i den opløsning Energi Data Service leverer (15 min) – og de tariffer og
+ * afgifter, appen lægger oveni for at vise den samlede pris.
  *
  * Svaret caches på Vercels CDN (nøglen indeholder datoen), så langt de fleste kald
  * aldrig rammer Energi Data Service – det er både hurtigere og undgår deres rate limit.
@@ -28,6 +30,8 @@ export interface PricesResponse {
   updatedAt: string;
   /** Nøgle: dato i dansk tid (YYYY-MM-DD) */
   days: Record<string, Record<Area, PricePoint[]>>;
+  /** Elafgift, Energinets tariffer og nettarif (kr/kWh uden moms), som gælder de to dage */
+  charges: Charge[];
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -54,9 +58,12 @@ async function fetchUpstream(today: string): Promise<PricesResponse> {
     sort: 'TimeUTC asc',
     limit: '1000',
   });
-  const response = await fetch(`https://api.energidataservice.dk/dataset/DayAheadPrices?${params}`, {
-    signal: AbortSignal.timeout(8000),
-  });
+  const [response, charges] = await Promise.all([
+    fetch(`https://api.energidataservice.dk/dataset/DayAheadPrices?${params}`, {
+      signal: AbortSignal.timeout(8000),
+    }),
+    fetchCharges(today),
+  ]);
   if (!response.ok) {
     throw new Error(`Energi Data Service svarede ${response.status}`);
   }
@@ -76,7 +83,7 @@ async function fetchUpstream(today: string): Promise<PricesResponse> {
     });
   }
 
-  return { updatedAt: new Date().toISOString(), days };
+  return { updatedAt: new Date().toISOString(), days, charges };
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {

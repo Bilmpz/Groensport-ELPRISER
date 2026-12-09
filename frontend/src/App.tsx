@@ -5,6 +5,7 @@ import NowCard from './components/NowCard';
 import { Card } from './components/ui';
 import { AREAS, fmtTime } from './lib/prices';
 import { PricesProvider } from './lib/PricesProvider';
+import { GRID } from './lib/tariffs';
 import { usePrices } from './lib/usePrices';
 import TodayPage from './pages/TodayPage';
 import TomorrowPage from './pages/TomorrowPage';
@@ -51,7 +52,7 @@ function Shell() {
           <span className="font-extrabold">{AREAS[area].long}</span>
         </h1>
         <p className="mt-2 text-muted">
-          Spotpris uden afgifter og nettarif
+          Samlet pris inkl. afgifter, nettarif og moms
           {updatedAt ? ` · opdateret kl. ${fmtTime(updatedAt)}` : ''}
         </p>
 
@@ -105,7 +106,7 @@ function Shell() {
 
       <footer className="mx-auto w-full max-w-3xl px-4 pb-10">
         <p className="border-t border-line pt-5 text-sm text-muted">
-          Spotpriser fra Nord Pool via{' '}
+          Spotpriser fra Nord Pool og tariffer fra DataHub via{' '}
           <a
             href="https://www.energidataservice.dk/"
             target="_blank"
@@ -114,7 +115,8 @@ function Shell() {
           >
             Energi Data Service
           </a>
-          . Prisen er uden afgifter, nettarif og moms – din samlede elpris er højere.
+          . Prisen er spotpris plus elafgift, Energinets tariffer, nettarif ({GRID[area].name}) og moms. Dit elselskabs
+          tillæg og abonnement er ikke med.
         </p>
       </footer>
     </div>

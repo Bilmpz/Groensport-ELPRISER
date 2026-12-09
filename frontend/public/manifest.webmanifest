@@ -1,7 +1,7 @@
 {
   "name": "GrønSpot – elprisen lige nu",
   "short_name": "GrønSpot",
-  "description": "Elprisen lige nu – spotpris pr. kvarter for Øst- og Vestdanmark.",
+  "description": "Elprisen lige nu – inkl. afgifter, nettarif og moms, pr. kvarter for Øst- og Vestdanmark.",
   "lang": "da",
   "start_url": "/",
   "scope": "/",
